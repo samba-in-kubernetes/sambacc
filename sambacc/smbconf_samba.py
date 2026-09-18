@@ -103,6 +103,10 @@ class SMBConf:
     def __iter__(self) -> typing.Iterator[str]:
         return iter(self._smbconf.share_names())
 
+    def drop(self) -> None:
+        """Remove all sections from this configuration backend."""
+        self._smbconf.drop()
+
     def import_smbconf(
         self, src: ConfigStore, batch_size: typing.Optional[int] = 100
     ) -> None:
