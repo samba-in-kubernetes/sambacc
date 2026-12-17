@@ -420,6 +420,7 @@ def ctdb_must_have_node(ctx: Context) -> None:
             if ctdb.pnn_in_cluster_meta(
                 cmeta=np.cluster_meta(),
                 pnn=expected_pnn,
+                identity=np.identity,
             ):
                 break
             _logger.info("node not yet ready")

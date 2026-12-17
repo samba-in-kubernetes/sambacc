@@ -370,13 +370,23 @@ def pnn_in_nodes(pnn: int, nodes_json: str, real_path: str) -> bool:
     return pnn_in_cluster_meta(ClusterMetaJSONFile(nodes_json), pnn)
 
 
-def pnn_in_cluster_meta(cmeta: ClusterMeta, pnn: int) -> bool:
+def pnn_in_cluster_meta(
+    cmeta: ClusterMeta, pnn: int, identity: typing.Optional[str] = None
+) -> bool:
     """Returns true if the specified pnn has an entry in the cluster metadata
     and that entry is ready for use.
+
+    If identity is given, entries with that identity are checked first. A
+    node's pnn can differ from its node number, eg. when a node moved to a
+    new address and was given a new pnn.
     """
     with cmeta.open(locked=True) as cmo:
         json_data = cmo.load()
     current_nodes = json_data.get("nodes", [])
+    if identity:
+        matched = [e for e in current_nodes if e.get("identity") == identity]
+        if matched:
+            return any(_get_state_ok(e) for e in matched)
     for entry in current_nodes:
         if pnn == entry["pnn"] and _get_state_ok(entry):
             return True
