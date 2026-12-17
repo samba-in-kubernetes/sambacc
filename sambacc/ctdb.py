@@ -601,8 +601,18 @@ def monitor_cluster_meta_changes(
         prev_nodes = _cluster_meta_to_ctdb_nodes(meta1.get("nodes", []))
     _logger.debug("initial cluster meta content: %r", prev_meta)
     _logger.debug("initial nodes content: %r", prev_nodes)
+    # A previous run may have failed to reload the nodes before it exited,
+    # so reload once at startup, retrying until it succeeds.
+    startup_reload = True
     while True:
         pause_func()
+        if startup_reload:
+            try:
+                _maybe_reload_nodes(leader_locator, reload_all=reload_all)
+                startup_reload = False
+            except subprocess.CalledProcessError as err:
+                # ctdbd may not be running yet
+                _logger.warning("failed to reload nodes: %s", err)
         with cmeta.open(locked=True) as cmo:
             curr_meta = cmo.load()
         if curr_meta == prev_meta:
