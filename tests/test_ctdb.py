@@ -615,3 +615,62 @@ def test_ensure_ctdb_port_in_services(tmp_path):
     # others
     assert "ssh             22/tcp" in content
     assert "snss            11171/udp" in content
+
+
+def test_pnn_identity(tmpdir):
+    from sambacc.jfile import ClusterMetaJSONFile
+
+    nodes_json = tmpdir / "nodes.json"
+    with open(nodes_json, "w") as fh:
+        fh.write("""
+            {"nodes": [
+            {"identity": "a", "node": "10.0.0.1", "pnn": 0, "state": "ready"},
+            {"identity": "b", "node": "10.0.0.2", "pnn": 1, "state": "gone"},
+            {"identity": "c", "node": "10.0.0.3", "pnn": 2, "state": "ready"}
+            ]}
+        """)
+    cmeta = ClusterMetaJSONFile(str(nodes_json))
+    assert ctdb.pnn_in_cluster_meta(cmeta, 0)
+    assert not ctdb.pnn_in_cluster_meta(cmeta, 1)
+    # "c" replaced "b" and got a new pnn
+    assert ctdb.pnn_in_cluster_meta(cmeta, 1, identity="c")
+    assert not ctdb.pnn_in_cluster_meta(cmeta, 0, identity="b")
+    # unknown identity falls back to pnn
+    assert ctdb.pnn_in_cluster_meta(cmeta, 0, identity="x")
+    assert not ctdb.pnn_in_cluster_meta(cmeta, 1, identity="x")
+
+
+def test_monitor_startup_reload(tmpdir, monkeypatch):
+    import subprocess
+
+    from sambacc.jfile import ClusterMetaJSONFile
+
+    nodes_json = tmpdir / "nodes.json"
+    with open(nodes_json, "w") as fh:
+        fh.write("""
+            {"nodes": [
+            {"identity": "a", "node": "10.0.0.1", "pnn": 0, "state": "ready"}
+            ]}
+        """)
+    results = [False, False, True]
+    calls = []
+
+    def fake_reload(leader_locator=None, reload_all=False):
+        calls.append(reload_all)
+        if not results.pop(0):
+            raise subprocess.CalledProcessError(1, "ctdb")
+
+    monkeypatch.setattr(ctdb, "_maybe_reload_nodes", fake_reload)
+    passes = []
+
+    def pause():
+        if len(passes) >= 5:
+            raise _Stop()
+        passes.append(1)
+
+    with pytest.raises(_Stop):
+        ctdb.monitor_cluster_meta_changes(
+            ClusterMetaJSONFile(str(nodes_json)), pause, reload_all=True
+        )
+    # retried until it succeeds, then not repeated
+    assert calls == [True, True, True]
